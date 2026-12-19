@@ -124,7 +124,7 @@ class JobTread:
         if a.estimator:
             try:
                 self.q({"createAce": {"$": {"targetType": "job", "targetId": job["id"], "notify": True,
-                                            "assignee": {"membership": {"membershipId": a.estimator["jtMembershipId"]}}}}})
+                                            "assignee": {"membershipId": a.estimator["jtMembershipId"]}}}})
             except JobTreadError as e:   # never lose the lead over Job Access
                 log.error("Job Access failed for job %s: %s", job["id"], e)
 
