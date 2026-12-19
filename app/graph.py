@@ -72,6 +72,23 @@ class Graph:
         r.raise_for_status()
         return r.json()["id"]
 
+    def inbox_messages_since(self, mailbox: str, since: datetime, top: int = 25) -> list[dict]:
+        """Inbox messages received at or after `since`, oldest first, with plain-text bodies."""
+        headers = dict(self._headers())
+        headers["Prefer"] = 'outlook.timezone="UTC", outlook.body-content-type="text"'
+        params = {"$filter": f"receivedDateTime ge {since.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}",
+                  "$orderby": "receivedDateTime asc", "$top": str(top),
+                  "$select": "id,internetMessageId,subject,from,receivedDateTime,body"}
+        r = self.http.get(f"{GRAPH}/users/{mailbox}/mailFolders/inbox/messages", params=params, headers=headers)
+        r.raise_for_status()
+        out = []
+        for m in r.json().get("value", []):
+            out.append({"id": m.get("internetMessageId") or m["id"], "subject": m.get("subject") or "",
+                        "from": ((m.get("from") or {}).get("emailAddress") or {}).get("address", ""),
+                        "received": _parse_graph_dt(m["receivedDateTime"].rstrip("Z")),
+                        "body": (m.get("body") or {}).get("content", "")})
+        return out
+
     def send_mail(self, to: list[str], subject: str, body_html: str) -> None:
         payload = {"message": {"subject": subject, "body": {"contentType": "HTML", "content": body_html},
                                "toRecipients": [{"emailAddress": {"address": a}} for a in to]},

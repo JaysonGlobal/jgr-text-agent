@@ -49,6 +49,9 @@ class Config:
     admin_username: str = field(default_factory=lambda: os.environ.get("ADMIN_USERNAME", "jgr"))
     admin_password: str = field(default_factory=lambda: os.environ.get("ADMIN_PASSWORD", ""))
 
+    # Inbox watcher: lead emails in this mailbox get a first text (blank = off)
+    lead_inbox: str = field(default_factory=lambda: os.environ.get("LEAD_INBOX", ""))
+
     # Website form
     webform_secret: str = field(default_factory=lambda: os.environ.get("WEBFORM_SECRET", ""))
 

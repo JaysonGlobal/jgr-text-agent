@@ -209,11 +209,26 @@ def record_webform(data: dict) -> int | None:
             lead["postal_code"] = normalize_postal(data["postal_code"]) or data["postal_code"]
         lead.setdefault("lead_source", SETTINGS["leadSources"]["webFormDefault"])
         conv.lead = lead
-        note = "Website form submitted. Customer's message: " + (data.get("message") or "(none)")
+        if data.get("customer_type") and not lead.get("customer_type"):
+            lead["customer_type"] = data["customer_type"]
+        conv.lead = lead
+        note = f"{data.get('source_label') or 'Website form'} submitted. Details: " + (data.get("message") or "(none)")
         session.add(Message(conversation_id=conv.id, direction="in", author="system", body=note, handled=True))
+        already_talking = any(m.direction == "out" for m in conv.messages)
+        if already_talking or conv.status != "agent":
+            # Don't start a second conversation with someone we're already texting; tell the office instead.
+            session.commit()
+            alert_staff(services_for_alert(), conv, "Form submitted by someone already in a text conversation",
+                        [note])
+            return None
         conv.pending_first_text = True
         session.commit()
         return conv.id
+
+
+def services_for_alert():
+    from .services import get_services
+    return get_services()
 
 
 def send_first_text(conv_id: int, services) -> None:

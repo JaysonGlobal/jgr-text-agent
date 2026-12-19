@@ -75,6 +75,21 @@ class Appointment(Base):
     conversation: Mapped[Conversation] = relationship(back_populates="appointments")
 
 
+class ProcessedEmail(Base):
+    """Lead emails the inbox watcher has already handled, so none is texted twice."""
+    __tablename__ = "processed_emails"
+    message_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    result: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class KeyValue(Base):
+    __tablename__ = "key_values"
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+
+
 def _engine_url(url: str) -> str:
     # Render gives postgres://... ; SQLAlchemy + psycopg 3 wants postgresql+psycopg://...
     if url.startswith("postgres://"):
