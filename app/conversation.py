@@ -28,6 +28,14 @@ def _lock_for(conv_id: int) -> threading.Lock:
         return _locks.setdefault(conv_id, threading.Lock())
 
 
+def with_greeting(conv: Conversation, reply: str) -> str:
+    """Put the fixed greeting (settings.json > texting > greeting) in front of the first text we send."""
+    if any(m.author in ("agent", "staff") for m in conv.messages):
+        return reply
+    greeting = SETTINGS["texting"].get("greeting", "").strip()
+    return f"{greeting}\n\n{reply}".strip() if greeting else reply
+
+
 def lookup_existing(services, phone: str):
     """JobTread customers with this phone. In test mode, test phones always look like brand-new customers."""
     if services.cfg.test_mode and phone in services.cfg.test_phones:
@@ -176,7 +184,7 @@ def _answer(session, conv: Conversation, pending: list[Message], services) -> No
         return
 
     reply, media = run_agent_turn(session, conv, services, now=now)
-    send_text(session, services, conv, reply or FALLBACK_REPLY, media_url=media)
+    send_text(session, services, conv, with_greeting(conv, reply or FALLBACK_REPLY), media_url=media)
 
 
 # ---------------- website form leads ----------------
@@ -233,9 +241,9 @@ def send_first_text(conv_id: int, services) -> None:
                 reply, media = run_agent_turn(
                     session, conv, services,
                     extra_instruction="The customer just filled in the website contact form. Send the first text: "
-                                      "thank them, say you're JGR's automated assistant, confirm what they asked "
-                                      "about, and ask the next question you need. Include 'Reply STOP to opt out.'")
-                send_text(session, services, conv, reply, media_url=media)
+                                      "confirm what they asked about and ask the next question you need. "
+                                      "(The greeting is added automatically.)")
+                send_text(session, services, conv, with_greeting(conv, reply), media_url=media)
             except Exception as e:
                 log.exception("first text failed")
                 session.rollback()

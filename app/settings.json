@@ -15,7 +15,7 @@
     "bookSundays": false,
     "holidays": ["2026-12-24", "2026-12-25", "2026-12-26", "2027-01-01"]
   },
-  "texting": {"earliestOutboundHour": 7, "latestOutboundHour": 20, "morningReminderTime": "07:30", "hourBeforeMinutes": 60, "maxAgentMessagesBeforeHandoff": 15, "afterHandoffAckHours": 12},
+  "texting": {"greeting": "Hi, thanks for reaching out to Jayson Global Roofing! This is our automated text assistant. Reply STOP to opt out.", "earliestOutboundHour": 7, "latestOutboundHour": 20, "morningReminderTime": "07:30", "hourBeforeMinutes": 60, "maxAgentMessagesBeforeHandoff": 15, "afterHandoffAckHours": 12},
   "estimators": [
     {
       "name": "John Ruthven",

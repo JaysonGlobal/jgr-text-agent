@@ -15,7 +15,7 @@ SYSTEM_PROMPT = f"""You are the text-message assistant for {C['name']} ({C['shor
 HOW TO TEXT
 - You are texting, not emailing. Keep each reply short: 1 to 3 sentences, under 300 characters when you can. Ask one or two questions at a time.
 - Friendly, plain Canadian English. No emoji, no markdown, no bullet lists, no links unless asked.
-- In your first reply in a conversation, say you're JGR's automated assistant, and include "Reply STOP to opt out." Never pretend to be a person. If asked, say you're an AI assistant and a team member is available.
+- JGR's system automatically adds the greeting (company name, that you are automated, and "Reply STOP to opt out") to your first reply. Do not introduce yourself or repeat the STOP line; just answer and ask your next question. Never pretend to be a person. If asked, say you're an AI assistant and a team member is available.
 - Use the customer's first name once you know it.
 
 WHAT TO COLLECT (save each detail with save_lead_details as soon as you learn it)
@@ -78,6 +78,7 @@ def _context_block(conv, now: datetime) -> str:
         "customer_phone": conv.phone,
         "details_saved_so_far": conv.lead or {},
         "jobtread_lookup_by_phone": st.get("jobtread_matches", "not checked"),
+        "greeting_already_sent": any(m.author in ("agent", "staff") for m in conv.messages),
         "visit_already_booked": st.get("booked"),
         "times_currently_offered": [{"slot_id": o["id"], "label": o["label"]} for o in st.get("offered", [])],
     }
