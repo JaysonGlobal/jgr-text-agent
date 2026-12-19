@@ -187,7 +187,15 @@ class ToolContext:
         b = SETTINGS["booking"]
         mailbox = self._calendar_mailbox(a.estimator)
         end = self.now + timedelta(days=b["daysAhead"] + 1)
-        busy = self.services.graph.busy_times(mailbox, self.now, end)
+        try:
+            busy = self.services.graph.busy_times(mailbox, self.now, end)
+        except Exception as e:
+            log.exception("calendar read failed")
+            alert_staff(self.services, self.conv, "[CHECK] Text agent could not read a calendar",
+                        [f"Calendar: {mailbox}", f"Error: {e}"], urgent=False)
+            return {"times": [], "error": "Calendar unavailable right now. Use create_lead_for_office so the "
+                                          "office books the visit, and tell the customer the office will "
+                                          "text or call to set a time."}
         slots = open_slots(busy, self.now)
         pdate = None
         if preferred_date:
@@ -223,7 +231,12 @@ class ToolContext:
             return {"booked": False, "error": "Unknown or stale time. Call get_available_times again."}
         start, end = datetime.fromisoformat(offer["start"]), datetime.fromisoformat(offer["end"])
         mailbox = self._calendar_mailbox(a.estimator)
-        busy = self.services.graph.busy_times(mailbox, start - timedelta(hours=1), end + timedelta(hours=1))
+        try:
+            busy = self.services.graph.busy_times(mailbox, start - timedelta(hours=1), end + timedelta(hours=1))
+        except Exception as e:
+            log.exception("calendar re-check failed")
+            return {"booked": False, "error": "Calendar unavailable right now. Use create_lead_for_office so "
+                                              "the office books the visit."}
         if not _still_free(busy, start, end):
             self._set_state(offered=[])
             return {"booked": False, "error": "That time was just taken. Apologize and offer new times."}
