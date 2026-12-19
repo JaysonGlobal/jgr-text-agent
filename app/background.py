@@ -44,8 +44,8 @@ def due_reminders(now: datetime) -> None:
                     and start - morning_at > hour_before + timedelta(minutes=15)):
                 send_text(session, services, conv,
                           f"Good morning{' ' + first if first else ''}! Reminder: {est['first']} from Jayson Global "
-                          f"Roofing is coming today at {_time_label(start)} to {street}. Please be home so "
-                          f"{est['first']} can walk you through your options. Reply here if anything changes.",
+                          f"Roofing is coming today at {_time_label(start)} to {street}. Please be home, as "
+                          f"{est['first']} may need access to your attic to check the ventilation. Reply here if anything changes.",
                           author="system", media_url=photo)
                 ap.morning_sent = True
             elif not ap.hour_sent and hour_due:

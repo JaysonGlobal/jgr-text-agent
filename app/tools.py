@@ -280,7 +280,8 @@ class ToolContext:
         return {"booked": True, "when": label, "estimator": est["first"], "estimator_phone": est["phone"],
                 "address": address, "invite_sent_to": lead["email"],
                 "note": "Confirm the time and address, say an invite was emailed, and ask them to be home "
-                        "so the estimator can walk them through options. Mention reminder texts."}
+                        "(the estimator may need attic access to check ventilation, and will walk them through "
+                        "options). Mention reminder texts."}
 
     def tool_create_lead_for_office(self, reason: str, urgent: bool = False) -> dict:
         lead = self._lead()
