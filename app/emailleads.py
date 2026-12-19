@@ -15,6 +15,7 @@ from .db import KeyValue, ProcessedEmail, SessionLocal
 log = logging.getLogger(__name__)
 
 WATERMARK_KEY = "lead_inbox_watermark"
+STARTED_KEY = "lead_inbox_started"
 LABELS = {
     "full name": "name", "name": "name", "email": "email", "phone": "phone",
     "property location (primary)": "street", "property location": "street", "address": "street",
@@ -90,9 +91,14 @@ def poll_lead_inbox(now: datetime, services=None) -> int:
         wm = session.get(KeyValue, WATERMARK_KEY)
         if wm is None:       # first run: start from now, never text old leads
             session.add(KeyValue(key=WATERMARK_KEY, value=now.isoformat()))
+            session.add(KeyValue(key=STARTED_KEY, value=now.isoformat()))
             session.commit()
             return 0
         since = datetime.fromisoformat(wm.value) - timedelta(minutes=10)
+        st = session.get(KeyValue, STARTED_KEY)
+        started_at = datetime.fromisoformat(st.value) if st else None
+        if started_at and since < started_at:
+            since = started_at   # never reach back past the moment the watcher was switched on
     msgs = services.graph.inbox_messages_since(mailbox, since)
     started = 0
     newest = None

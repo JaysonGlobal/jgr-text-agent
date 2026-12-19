@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .alerts import alert_staff
 from .db import Appointment
+from . import coverage
 from .rules import SETTINGS, TZ, assign, normalize_postal, pretty_phone
 from .scheduling import Slot, open_slots, pick_offers
 
@@ -101,7 +102,8 @@ class ToolContext:
 
     def _assignment(self):
         lead = self._lead()
-        return assign(lead.get("postal_code"), lead.get("work_type"), lead.get("customer_type"))
+        a = assign(lead.get("postal_code"), lead.get("work_type"), lead.get("customer_type"))
+        return coverage.apply(a, self.now)
 
     def _calendar_mailbox(self, est: dict) -> str:
         cfg = self.services.cfg

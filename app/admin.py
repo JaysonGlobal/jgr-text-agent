@@ -4,7 +4,7 @@ Open https://<your-render-address>/admin and log in with ADMIN_USERNAME / ADMIN_
 """
 import html
 import secrets
-from datetime import timezone
+from datetime import date, timezone
 
 from fastapi import APIRouter, Depends, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -14,7 +14,8 @@ from sqlalchemy import select
 from .config import config
 from .conversation import _lock_for, send_text
 from .db import Conversation, SessionLocal
-from .rules import TZ, pretty_phone
+from . import coverage
+from .rules import SETTINGS, TZ, estimator_by_email, pretty_phone
 from .services import get_services
 
 router = APIRouter(prefix="/admin")
@@ -84,7 +85,8 @@ def inbox(user: str = Depends(require_staff)):
                         f"<td>{preview}<br><span class='meta'>{_when(last.created_at if last else None)}</span></td>"
                         f"<td>{html.escape(booked['label'] + ' · ' + booked['estimator']) if booked else ''}</td></tr>")
     test = " — TEST MODE" if config.test_mode else ""
-    return (f"<html><head><title>JGR text inbox</title>{CSS}</head><body><header>JGR text inbox{test}</header>"
+    return (f"<html><head><title>JGR text inbox</title>{CSS}</head><body><header>JGR text inbox{test} &nbsp; "
+            f'<a href="/admin/coverage" style="color:#fff;font-size:14px;font-weight:400">Area coverage</a></header>'
             f"<main><table><tr><th>Customer</th><th>Status</th><th>Last message</th><th>Visit</th></tr>"
             f"{''.join(rows) or '<tr><td colspan=4>No conversations yet.</td></tr>'}</table></main></body></html>")
 
@@ -150,3 +152,65 @@ def set_status(conv_id: int, status: str = Form(...), user: str = Depends(requir
                     c.urgent = False
             s.commit()
     return RedirectResponse(f"/admin/c/{conv_id}", status_code=303)
+
+
+def _est_name(email: str) -> str:
+    if email == coverage.OFFICE:
+        return "Office (unassigned)"
+    e = estimator_by_email(email)
+    return e["name"] if e else email
+
+
+@router.get("/coverage", response_class=HTMLResponse)
+def coverage_page(error: str = "", user: str = Depends(require_staff)):
+    today = coverage.today_local()
+    rules = sorted(coverage.load_rules(), key=lambda r: r["start"])
+    rows = []
+    for r in rules:
+        if r["end"] < today.isoformat():
+            status = "<span class='meta'>Ended</span>"
+        elif r["start"] <= today.isoformat():
+            status = '<span class="badge" style="background:#0b7a3e">Active now</span>'
+        else:
+            status = "<span class='meta'>Upcoming</span>"
+        rows.append(f"<tr><td>{html.escape(_est_name(r['away']))}</td><td>{html.escape(_est_name(r['cover']))}</td>"
+                    f"<td>{r['start']} to {r['end']}</td><td>{html.escape(r.get('note', ''))}</td><td>{status}</td>"
+                    f'<td><form method="post" action="/admin/coverage/{r["id"]}/delete" style="margin:0">'
+                    f'<button class="alt">Remove</button></form></td></tr>')
+    ests = [e for e in SETTINGS["estimators"] if e.get("active") and e.get("fsas")]
+    away_opts = "".join(f'<option value="{e["email"]}">{html.escape(e["name"])}</option>' for e in ests)
+    cover_opts = "".join(f'<option value="{e["email"]}">{html.escape(e["name"])}</option>'
+                         for e in SETTINGS["estimators"] if e.get("active"))
+    cover_opts += f'<option value="{coverage.OFFICE}">Office books them (unassigned)</option>'
+    err = f"<p style='color:#b91c1c'>{html.escape(error)}</p>" if error else ""
+    return (f"<html><head><title>Area coverage</title>{CSS}</head><body>"
+            f'<header><a href="/admin" style="color:#fff">← Inbox</a> &nbsp; Area coverage</header><main>'
+            f"<p>When an estimator is away, their area's new text leads go to whoever covers for them "
+            f"(booking on that person's calendar and assigned to them in JobTread). Dates are inclusive, Alberta time. "
+            f"After the end date, leads go back to the usual estimator.</p>{err}"
+            f'<div class="card"><form method="post" action="/admin/coverage">'
+            f"<p><b>Away:</b> <select name='away'>{away_opts}</select> &nbsp; "
+            f"<b>Covered by:</b> <select name='cover'>{cover_opts}</select></p>"
+            f"<p><b>From</b> <input type='date' name='start' value='{today.isoformat()}' required> "
+            f"<b>to</b> <input type='date' name='end' required> &nbsp; "
+            f"<b>Note</b> <input name='note' placeholder='e.g. vacation' style='width:220px'></p>"
+            f"<p><button>Add coverage</button></p></form></div><br>"
+            f"<table><tr><th>Away</th><th>Covered by</th><th>Dates</th><th>Note</th><th></th><th></th></tr>"
+            f"{''.join(rows) or '<tr><td colspan=6>No coverage set.</td></tr>'}</table></main></body></html>")
+
+
+@router.post("/coverage")
+def coverage_add(away: str = Form(...), cover: str = Form(...), start: str = Form(...), end: str = Form(...),
+                 note: str = Form(""), user: str = Depends(require_staff)):
+    from urllib.parse import quote
+    try:
+        coverage.add_rule(away, cover, date.fromisoformat(start), date.fromisoformat(end), note)
+    except ValueError as e:
+        return RedirectResponse(f"/admin/coverage?error={quote(str(e))}", status_code=303)
+    return RedirectResponse("/admin/coverage", status_code=303)
+
+
+@router.post("/coverage/{rule_id}/delete")
+def coverage_delete(rule_id: str, user: str = Depends(require_staff)):
+    coverage.delete_rule(rule_id)
+    return RedirectResponse("/admin/coverage", status_code=303)

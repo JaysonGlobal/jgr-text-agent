@@ -83,6 +83,7 @@ class Assignment:
     job_type: str
     scope: str | None
     reason: str                 # plain-language reason, shown to the agent and staff
+    work_bookable: bool = False # this type of work can be booked by text (ignoring who the estimator is)
 
     @property
     def sales_rep(self) -> str:
@@ -118,7 +119,8 @@ def assign(postal_code: str | None, work_type: str | None, customer_type: str | 
         reason = f"Assigned to {est['name']}; visit can be booked by text."
     return Assignment(branch=branch, area=info["area"] if info else None, in_service_area=in_area,
                       estimator=est, can_book_online=can_book, job_type=wt["jobType"],
-                      scope=wt.get("scope"), reason=reason)
+                      scope=wt.get("scope"), reason=reason,
+                      work_bookable=bool(est and wt.get("bookable")))
 
 
 def valid_job_lead_source(value: str | None, settings: dict = SETTINGS) -> str | None:
