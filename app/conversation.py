@@ -248,20 +248,21 @@ def services_for_alert():
     return get_services()
 
 
-def send_first_text(conv_id: int, services) -> None:
-    """First outbound text for a website lead (only during outbound hours)."""
+def send_first_text(conv_id: int, services) -> bool:
+    """First outbound text for a website lead (only during outbound hours). True if a text went out."""
     with _lock_for(conv_id):
         with SessionLocal() as session:
             conv = session.get(Conversation, conv_id)
             if not conv.pending_first_text or conv.status != "agent":
-                return
+                return False
             if not within_outbound_hours(datetime.now(timezone.utc)):
-                return
+                return False
             conv.pending_first_text = False
             if not allowed_to_text(services.cfg, conv.phone):
                 log.warning("TEST_MODE: not texting website lead %s", conv.phone)
                 session.commit()
-                return
+                return False
+            sent = False
             try:
                 if "jobtread_matches" not in (conv.state or {}):
                     try:
@@ -275,7 +276,7 @@ def send_first_text(conv_id: int, services) -> None:
                     extra_instruction="The customer just filled in the website contact form. Send the first text: "
                                       "confirm what they asked about and ask the next question you need. "
                                       "(The greeting is added automatically.)")
-                send_text(session, services, conv, with_greeting(conv, reply), media_url=media)
+                sent = send_text(session, services, conv, with_greeting(conv, reply), media_url=media) is not None
             except Exception as e:
                 log.exception("first text failed")
                 session.rollback()
@@ -284,3 +285,4 @@ def send_first_text(conv_id: int, services) -> None:
                 conv.status = "staff"
                 alert_staff(services, conv, "[CHECK] Website lead not texted - please follow up", [str(e)])
             session.commit()
+            return sent

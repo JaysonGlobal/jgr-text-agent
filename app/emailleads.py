@@ -15,6 +15,8 @@ from .db import KeyValue, ProcessedEmail, SessionLocal
 log = logging.getLogger(__name__)
 
 WATERMARK_KEY = "lead_inbox_watermark"
+CAT_TEXTED = "Claude Completed"
+CAT_NOT_TEXTED = "Text Agent - Not Texted"
 STARTED_KEY = "lead_inbox_started"
 LABELS = {
     "full name": "name", "name": "name", "email": "email", "phone": "phone",
@@ -79,6 +81,15 @@ def consent_given(fields: dict) -> bool:
     return any(w in c for w in ("accept", "yes", "agree", "true"))
 
 
+def _tag(services, mailbox: str, msg: dict, category: str) -> None:
+    if not msg.get("graph_id"):
+        return
+    try:
+        services.graph.add_category(mailbox, msg["graph_id"], category, msg.get("categories"))
+    except Exception as e:      # tagging is a nicety; never stop texting over it
+        log.warning("could not tag email %s: %s", msg.get("subject"), e)
+
+
 def poll_lead_inbox(now: datetime, services=None) -> int:
     """Check the lead inbox for new form emails and start a text conversation for each. Returns count texted."""
     from .conversation import record_webform, send_first_text
@@ -125,10 +136,18 @@ def poll_lead_inbox(now: datetime, services=None) -> int:
                 pe = session.get(ProcessedEmail, msg["id"][:255])
                 pe.result = f"texted (conversation {conv_id})" if conv_id else "already in a conversation"
                 session.commit()
-            if conv_id:
-                send_first_text(conv_id, services)
+            texted = bool(conv_id) and send_first_text(conv_id, services)
+            if texted:
                 started += 1
-            log.info("lead email %s -> %s", msg["subject"], conv_id)
+            with SessionLocal() as session:
+                pe = session.get(ProcessedEmail, msg["id"][:255])
+                if conv_id and not texted:
+                    pe.result = f"not texted (conversation {conv_id}; test mode, after hours or error)"
+                session.commit()
+            log.info("lead email %s -> %s (texted=%s)", msg["subject"], conv_id, texted)
+            _tag(services, mailbox, msg, CAT_TEXTED if texted else CAT_NOT_TEXTED)
+        elif is_lead_email(msg):
+            _tag(services, mailbox, msg, CAT_NOT_TEXTED)
     if newest:
         with SessionLocal() as session:
             wm = session.get(KeyValue, WATERMARK_KEY)

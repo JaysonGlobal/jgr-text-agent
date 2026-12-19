@@ -78,16 +78,24 @@ class Graph:
         headers["Prefer"] = 'outlook.timezone="UTC", outlook.body-content-type="text"'
         params = {"$filter": f"receivedDateTime ge {since.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}",
                   "$orderby": "receivedDateTime asc", "$top": str(top),
-                  "$select": "id,internetMessageId,subject,from,receivedDateTime,body"}
+                  "$select": "id,internetMessageId,subject,from,receivedDateTime,body,categories"}
         r = self.http.get(f"{GRAPH}/users/{mailbox}/mailFolders/inbox/messages", params=params, headers=headers)
         r.raise_for_status()
         out = []
         for m in r.json().get("value", []):
-            out.append({"id": m.get("internetMessageId") or m["id"], "subject": m.get("subject") or "",
+            out.append({"id": m.get("internetMessageId") or m["id"], "graph_id": m["id"],
+                        "categories": m.get("categories") or [], "subject": m.get("subject") or "",
                         "from": ((m.get("from") or {}).get("emailAddress") or {}).get("address", ""),
                         "received": _parse_graph_dt(m["receivedDateTime"].rstrip("Z")),
                         "body": (m.get("body") or {}).get("content", "")})
         return out
+
+    def add_category(self, mailbox: str, graph_id: str, category: str, existing: list[str] | None = None) -> None:
+        """Tag an email with an Outlook category (needs Mail.ReadWrite)."""
+        cats = list(dict.fromkeys([*(existing or []), category]))
+        r = self.http.patch(f"{GRAPH}/users/{mailbox}/messages/{graph_id}", json={"categories": cats},
+                            headers=self._headers())
+        r.raise_for_status()
 
     def send_mail(self, to: list[str], subject: str, body_html: str) -> None:
         payload = {"message": {"subject": subject, "body": {"contentType": "HTML", "content": body_html},
