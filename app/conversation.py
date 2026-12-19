@@ -238,6 +238,10 @@ def record_webform(data: dict) -> int | None:
             alert_staff(services_for_alert(), conv, "Form submitted by someone already in a text conversation",
                         [note])
             return None
+        if data.get("source_email"):
+            st = dict(conv.state or {})
+            st["source_email"] = data["source_email"]
+            conv.state = st
         conv.pending_first_text = True
         session.commit()
         return conv.id

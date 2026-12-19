@@ -274,6 +274,7 @@ class ToolContext:
                            hour_sent=start - self.now <= timedelta(minutes=90))
         self.session.add(appt)
         self._set_state(offered=[], booked={"label": label, "estimator": est["name"]})
+        self._done_with_job(job)
         self.media_url = self.photo_url(est)
         alert_staff(self.services, self.conv, f"Visit booked: {name} with {est['first']} {label}",
                     [f"Booked {label} with {est['name']}", f"Address: {address}",
@@ -284,6 +285,11 @@ class ToolContext:
                 "note": "Confirm the time and address, say an invite was emailed, and ask them to be home "
                         "(the estimator may need attic access to check ventilation, and will walk them through "
                         "options). Mention reminder texts."}
+
+    def _done_with_job(self, job: dict) -> None:
+        if job.get("jobId") or job.get("skipped"):
+            from .emailleads import tag_source_email
+            tag_source_email(self.services, self.conv)
 
     def _mark_handed_off(self) -> None:
         self.conv.status = "handed_off"
@@ -296,6 +302,7 @@ class ToolContext:
         a = self._assignment()
         job = self._create_jobtread_lead(None)
         self._mark_handed_off()
+        self._done_with_job(job)
         self.conv.handoff_reason = reason
         self.conv.urgent = bool(urgent or lead.get("active_leak"))
         who = a.estimator["name"] if a.estimator else "Unassigned"

@@ -15,8 +15,9 @@ from .db import KeyValue, ProcessedEmail, SessionLocal
 log = logging.getLogger(__name__)
 
 WATERMARK_KEY = "lead_inbox_watermark"
-CAT_TEXTED = "Claude Completed"
-CAT_NOT_TEXTED = None   # left untagged on purpose so the office sees it still needs handling
+# The form email is tagged "Claude Completed" only once the lead is booked or handed to the office with a
+# JobTread job (see tools.py). Emails that never get that far stay untagged so the office can follow up.
+CAT_DONE = "Claude Completed"
 STARTED_KEY = "lead_inbox_started"
 LABELS = {
     "full name": "name", "name": "name", "email": "email", "phone": "phone",
@@ -81,13 +82,20 @@ def consent_given(fields: dict) -> bool:
     return any(w in c for w in ("accept", "yes", "agree", "true"))
 
 
-def _tag(services, mailbox: str, msg: dict, category: str | None) -> None:
-    if not category or not msg.get("graph_id"):
-        return
+def tag_source_email(services, conv) -> bool:
+    """Tag the website-form email that started this conversation as handled. Never raises."""
+    src = (conv.state or {}).get("source_email")
+    if not src or src.get("tagged"):
+        return False
     try:
-        services.graph.add_category(mailbox, msg["graph_id"], category, msg.get("categories"))
-    except Exception as e:      # tagging is a nicety; never stop texting over it
-        log.warning("could not tag email %s: %s", msg.get("subject"), e)
+        services.graph.add_category(src["mailbox"], src["graph_id"], CAT_DONE, src.get("categories"))
+    except Exception as e:      # tagging is a nicety; never stop the conversation over it
+        log.warning("could not tag lead email for conversation %s: %s", conv.id, e)
+        return False
+    st = dict(conv.state or {})
+    st["source_email"] = {**src, "tagged": True}
+    conv.state = st
+    return True
 
 
 def poll_lead_inbox(now: datetime, services=None) -> int:
@@ -131,7 +139,11 @@ def poll_lead_inbox(now: datetime, services=None) -> int:
             session.add(ProcessedEmail(message_id=msg["id"][:255], received_at=msg["received"], result=result))
             session.commit()
         if result == "pending":
-            conv_id = record_webform(lead_to_webform(fields, msg["subject"]))
+            form = lead_to_webform(fields, msg["subject"])
+            if msg.get("graph_id"):
+                form["source_email"] = {"mailbox": mailbox, "graph_id": msg["graph_id"],
+                                        "categories": msg.get("categories") or []}
+            conv_id = record_webform(form)
             with SessionLocal() as session:
                 pe = session.get(ProcessedEmail, msg["id"][:255])
                 pe.result = f"texted (conversation {conv_id})" if conv_id else "already in a conversation"
@@ -145,9 +157,6 @@ def poll_lead_inbox(now: datetime, services=None) -> int:
                     pe.result = f"not texted (conversation {conv_id}; test mode, after hours or error)"
                 session.commit()
             log.info("lead email %s -> %s (texted=%s)", msg["subject"], conv_id, texted)
-            _tag(services, mailbox, msg, CAT_TEXTED if texted else CAT_NOT_TEXTED)
-        elif is_lead_email(msg):
-            _tag(services, mailbox, msg, CAT_NOT_TEXTED)
     if newest:
         with SessionLocal() as session:
             wm = session.get(KeyValue, WATERMARK_KEY)
