@@ -4,6 +4,7 @@ Currently understands the Webmint/Typeform "New Homeowner Project Inquiry" email
 once (tracked in the database). Only leads that ticked the consent box are texted.
 """
 import html
+import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -90,12 +91,65 @@ def tag_source_email(services, conv) -> bool:
     try:
         services.graph.add_category(src["mailbox"], src["graph_id"], CAT_DONE, src.get("categories"))
     except Exception as e:      # tagging is a nicety; never stop the conversation over it
-        log.warning("could not tag lead email for conversation %s: %s", conv.id, e)
+        log.warning("could not tag lead email for conversation %s (will retry): %s", conv.id, e)
+        _queue_retry(conv.id)
         return False
     st = dict(conv.state or {})
     st["source_email"] = {**src, "tagged": True}
     conv.state = st
     return True
+
+
+RETRY_KEY = "tag_retry_queue"
+
+
+def _queue_retry(conv_id: int) -> None:
+    with SessionLocal() as s:
+        kv = s.get(KeyValue, RETRY_KEY)
+        q = json.loads(kv.value) if kv and kv.value else {}
+        q.setdefault(str(conv_id), datetime.now(timezone.utc).isoformat())
+        if kv is None:
+            s.add(KeyValue(key=RETRY_KEY, value=json.dumps(q)))
+        else:
+            kv.value = json.dumps(q)
+        s.commit()
+
+
+def retry_tags(now: datetime, services=None) -> int:
+    """Try again to tag emails whose tag failed (e.g. Microsoft hiccup). Gives up after a day."""
+    from .db import Conversation
+    from .services import get_services
+    services = services or get_services()
+    with SessionLocal() as s:
+        kv = s.get(KeyValue, RETRY_KEY)
+        q = json.loads(kv.value) if kv and kv.value else {}
+    if not q:
+        return 0
+    done, keep = 0, {}
+    for cid, since in q.items():
+        with SessionLocal() as s:
+            conv = s.get(Conversation, int(cid))
+            src = (conv.state or {}).get("source_email") if conv else None
+            if not src or src.get("tagged"):
+                continue
+            try:
+                services.graph.add_category(src["mailbox"], src["graph_id"], CAT_DONE, src.get("categories"))
+            except Exception as e:
+                if now - datetime.fromisoformat(since) < timedelta(days=1):
+                    keep[cid] = since
+                else:
+                    log.error("gave up tagging lead email for conversation %s: %s", cid, e)
+                continue
+            st = dict(conv.state or {})
+            st["source_email"] = {**src, "tagged": True}
+            conv.state = st
+            s.commit()
+            done += 1
+    with SessionLocal() as s:
+        kv = s.get(KeyValue, RETRY_KEY)
+        kv.value = json.dumps(keep)
+        s.commit()
+    return done
 
 
 def poll_lead_inbox(now: datetime, services=None) -> int:
