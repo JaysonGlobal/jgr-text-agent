@@ -72,10 +72,15 @@ def lead_inbox(now: datetime) -> None:
     poll_lead_inbox(now)
 
 
+def shared_rules(now: datetime) -> None:
+    from .rulesfile import refresh_if_due
+    refresh_if_due(now)
+
+
 def loop_forever(stop: threading.Event) -> None:
     while not stop.is_set():
         now = datetime.now(timezone.utc)
-        for job in (lead_inbox, due_reminders, queued_first_texts):
+        for job in (shared_rules, lead_inbox, due_reminders, queued_first_texts):
             try:
                 job(now)
             except Exception:

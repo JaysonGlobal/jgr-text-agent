@@ -51,6 +51,9 @@ class Config:
 
     # Inbox watcher: lead emails in this mailbox get a first text (blank = off)
     lead_inbox: str = field(default_factory=lambda: os.environ.get("LEAD_INBOX", ""))
+    # Shared rules file written by the Lead Intake page (SharePoint site "JGR Automations"). Blank = off.
+    rules_site_id: str = field(default_factory=lambda: os.environ.get("RULES_SITE_ID", ""))
+    rules_file_path: str = field(default_factory=lambda: os.environ.get("RULES_FILE_PATH", "lead-rules.json"))
 
     # Website form
     webform_secret: str = field(default_factory=lambda: os.environ.get("WEBFORM_SECRET", ""))

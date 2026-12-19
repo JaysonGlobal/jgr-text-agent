@@ -4,7 +4,7 @@ Open https://<your-render-address>/admin and log in with ADMIN_USERNAME / ADMIN_
 """
 import html
 import secrets
-from datetime import date, timezone
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -163,6 +163,8 @@ def _est_name(email: str) -> str:
 
 @router.get("/coverage", response_class=HTMLResponse)
 def coverage_page(error: str = "", user: str = Depends(require_staff)):
+    from .rulesfile import status as rules_status
+    shared = bool(config.rules_site_id)
     today = coverage.today_local()
     rules = sorted(coverage.load_rules(), key=lambda r: r["start"])
     rows = []
@@ -175,34 +177,56 @@ def coverage_page(error: str = "", user: str = Depends(require_staff)):
             status = "<span class='meta'>Upcoming</span>"
         rows.append(f"<tr><td>{html.escape(_est_name(r['away']))}</td><td>{html.escape(_est_name(r['cover']))}</td>"
                     f"<td>{r['start']} to {r['end']}</td><td>{html.escape(r.get('note', ''))}</td><td>{status}</td>"
-                    f'<td><form method="post" action="/admin/coverage/{r["id"]}/delete" style="margin:0">'
-                    f'<button class="alt">Remove</button></form></td></tr>')
+                    + ("<td></td></tr>" if shared else
+                       f'<td><form method="post" action="/admin/coverage/{html.escape(r["id"])}/delete" style="margin:0">'
+                       f'<button class="alt">Remove</button></form></td></tr>'))
     ests = [e for e in SETTINGS["estimators"] if e.get("active") and e.get("fsas")]
     away_opts = "".join(f'<option value="{e["email"]}">{html.escape(e["name"])}</option>' for e in ests)
     cover_opts = "".join(f'<option value="{e["email"]}">{html.escape(e["name"])}</option>'
                          for e in SETTINGS["estimators"] if e.get("active"))
     cover_opts += f'<option value="{coverage.OFFICE}">Office books them (unassigned)</option>'
     err = f"<p style='color:#b91c1c'>{html.escape(error)}</p>" if error else ""
+    if shared:
+        st = rules_status()
+        when = (f"last read from {st['source']} at "
+                f"{_when(datetime.fromtimestamp(st['applied_at'], timezone.utc))}" if st["applied_at"] else "not read yet")
+        if st.get("updated_by"):
+            when += f" (saved in Lead Intake by {st['updated_by']})"
+        problem = (f"<p style='color:#b91c1c'>Couldn't reach the rules file just now: {html.escape(st['error'])}. "
+                   f"Using the last copy.</p>" if st.get("error") else "")
+        form_html = (f"<div class='card'><p><b>Coverage is set in the Lead Intake page:</b> Settings → "
+                     f"<i>Coverage (estimator away)</i>, then Save settings. The text agent picks it up within "
+                     f"a few minutes, along with estimators, postal codes and booking hours.</p>"
+                     f"<p class='meta'>Rules {html.escape(when)}.</p>{problem}</div><br>")
+    else:
+        form_html = None
     return (f"<html><head><title>Area coverage</title>{CSS}</head><body>"
             f'<header><a href="/admin" style="color:#fff">← Inbox</a> &nbsp; Area coverage</header><main>'
             f"<p>When an estimator is away, their area's new text leads go to whoever covers for them "
             f"(booking on that person's calendar and assigned to them in JobTread). Dates are inclusive, Alberta time. "
             f"After the end date, leads go back to the usual estimator.</p>{err}"
-            f'<div class="card"><form method="post" action="/admin/coverage">'
+            f"{form_html if form_html is not None else _coverage_form(away_opts, cover_opts, today)}"
+            f"<table><tr><th>Away</th><th>Covered by</th><th>Dates</th><th>Note</th><th></th><th></th></tr>"
+            f"{''.join(rows) or '<tr><td colspan=6>No coverage set.</td></tr>'}</table></main></body></html>")
+
+
+def _coverage_form(away_opts: str, cover_opts: str, today) -> str:
+    return (f'<div class="card"><form method="post" action="/admin/coverage">'
             f"<p><b>Away:</b> <select name='away'>{away_opts}</select> &nbsp; "
             f"<b>Covered by:</b> <select name='cover'>{cover_opts}</select></p>"
             f"<p><b>From</b> <input type='date' name='start' value='{today.isoformat()}' required> "
             f"<b>to</b> <input type='date' name='end' required> &nbsp; "
             f"<b>Note</b> <input name='note' placeholder='e.g. vacation' style='width:220px'></p>"
-            f"<p><button>Add coverage</button></p></form></div><br>"
-            f"<table><tr><th>Away</th><th>Covered by</th><th>Dates</th><th>Note</th><th></th><th></th></tr>"
-            f"{''.join(rows) or '<tr><td colspan=6>No coverage set.</td></tr>'}</table></main></body></html>")
+            f"<p><button>Add coverage</button></p></form></div><br>")
 
 
 @router.post("/coverage")
 def coverage_add(away: str = Form(...), cover: str = Form(...), start: str = Form(...), end: str = Form(...),
                  note: str = Form(""), user: str = Depends(require_staff)):
     from urllib.parse import quote
+    if config.rules_site_id:
+        return RedirectResponse("/admin/coverage?error=" + quote("Coverage is set in the Lead Intake page now."),
+                                status_code=303)
     try:
         coverage.add_rule(away, cover, date.fromisoformat(start), date.fromisoformat(end), note)
     except ValueError as e:

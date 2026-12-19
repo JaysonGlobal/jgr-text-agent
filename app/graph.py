@@ -96,3 +96,11 @@ class Graph:
         r = self.http.post(f"{GRAPH}/users/{self.cfg.alert_from_mailbox}/sendMail", json=payload,
                            headers=self._headers())
         r.raise_for_status()
+
+
+    def read_site_file(self, site_id: str, path: str) -> bytes:
+        """Download a file from a SharePoint site's Documents library (needs Sites.Selected read on that site)."""
+        url = f"{GRAPH}/sites/{site_id}/drive/root:/{path.lstrip('/')}:/content"
+        r = self.http.get(url, headers=self._headers(), follow_redirects=True)
+        r.raise_for_status()
+        return r.content

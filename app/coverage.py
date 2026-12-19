@@ -1,6 +1,7 @@
 """Area coverage: while an estimator is away, send their new leads to someone else.
 
-Staff set this up at /admin/coverage: pick the estimator who is away, who covers for them, and the dates.
+Managers set this in the Lead Intake page (Settings > Coverage); it reaches the text agent through the
+shared rules file (see rulesfile.py). /admin/coverage shows what is in effect.
 Leads that come in during those dates (Alberta time) go to the covering estimator for booking and JobTread.
 When the dates end, leads go back to the usual estimator automatically.
 Covering by "office" means the leads stay Unassigned and the office books them.
@@ -17,6 +18,9 @@ OFFICE = "office"
 
 
 def load_rules() -> list[dict]:
+    """Coverage set in the Lead Intake page (shared rules file). Falls back to rules saved here."""
+    if "coverage" in SETTINGS:
+        return list(SETTINGS["coverage"])
     with SessionLocal() as s:
         kv = s.get(KeyValue, KEY)
         return json.loads(kv.value) if kv and kv.value else []
