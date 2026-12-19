@@ -9,6 +9,7 @@ from sqlalchemy import select
 from .agent import run_agent_turn
 from .alerts import alert_staff
 from .db import Conversation, Message, SessionLocal, get_or_create_conversation, utcnow
+from .config import config
 from .rules import SETTINGS, TZ, normalize_postal, to_e164
 
 log = logging.getLogger(__name__)
@@ -25,6 +26,13 @@ FALLBACK_REPLY = ("Thanks for your message! I've passed it to our office and a t
 def _lock_for(conv_id: int) -> threading.Lock:
     with _locks_guard:
         return _locks.setdefault(conv_id, threading.Lock())
+
+
+def lookup_existing(services, phone: str):
+    """JobTread customers with this phone. In test mode, test phones always look like brand-new customers."""
+    if services.cfg.test_mode and phone in services.cfg.test_phones:
+        return []
+    return services.jobtread.find_by_phone(phone)
 
 
 def allowed_to_text(cfg, phone: str) -> bool:
@@ -69,8 +77,15 @@ def record_inbound(phone: str, body: str, sid: str | None, media_urls: list[str]
     with SessionLocal() as session:
         if sid and session.scalar(select(Message).where(Message.twilio_sid == sid)):
             return None                                   # Twilio retried a webhook we already have
-        conv = get_or_create_conversation(session, e164)
         word = (body or "").strip().lower()
+        if word == "reset" and config.test_mode and e164 in config.test_phones:
+            # Test mode: a test phone texting RESET starts over as a brand-new customer
+            old_conv = session.scalar(select(Conversation).where(Conversation.phone == e164))
+            if old_conv:
+                session.delete(old_conv)
+                session.commit()
+            return -1
+        conv = get_or_create_conversation(session, e164)
         text = body or ""
         if media_urls:
             text += ("\n" if text else "") + f"[sent {len(media_urls)} photo(s)]"
@@ -144,7 +159,7 @@ def _answer(session, conv: Conversation, pending: list[Message], services) -> No
 
     if "jobtread_matches" not in (conv.state or {}):
         try:
-            matches = services.jobtread.find_by_phone(conv.phone)
+            matches = lookup_existing(services, conv.phone)
         except Exception as e:
             log.error("JobTread lookup failed: %s", e)
             matches = "lookup failed"
@@ -211,7 +226,7 @@ def send_first_text(conv_id: int, services) -> None:
                 if "jobtread_matches" not in (conv.state or {}):
                     try:
                         st = dict(conv.state or {})
-                        st["jobtread_matches"] = services.jobtread.find_by_phone(conv.phone)
+                        st["jobtread_matches"] = lookup_existing(services, conv.phone)
                         conv.state = st
                     except Exception as e:
                         log.error("JobTread lookup failed: %s", e)

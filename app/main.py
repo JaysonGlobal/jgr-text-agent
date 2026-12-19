@@ -52,10 +52,19 @@ async def twilio_sms(request: Request, background: BackgroundTasks):
     n_media = int(form.get("NumMedia") or 0)
     media = [form[f"MediaUrl{i}"] for i in range(n_media) if form.get(f"MediaUrl{i}")]
     conv_id = record_inbound(form.get("From", ""), form.get("Body", ""), form.get("MessageSid"), media)
-    if conv_id:
+    if conv_id == -1:
+        background.add_task(_send_reset_confirmation, form.get("From", ""))
+    elif conv_id:
         background.add_task(process_conversation, conv_id, get_services())
     # Reply right away with an empty response; the real reply is sent separately once Claude has answered.
     return Response(EMPTY_TWIML, media_type="application/xml")
+
+
+def _send_reset_confirmation(phone: str) -> None:
+    try:
+        get_services().sms.send(phone, "Test conversation reset. Text anything to start over as a new customer.")
+    except Exception:
+        log.exception("reset confirmation failed")
 
 
 @app.post("/webform")

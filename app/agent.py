@@ -105,7 +105,10 @@ def run_agent_turn(session, conv, services, extra_instruction: str | None = None
         text = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", None) == "text").strip()
         if not tool_uses:
             return text, ctx.media_url
-        messages.append({"role": "assistant", "content": [_block_dict(b) for b in resp.content]})
+        # Claude rejects empty text blocks, so drop them before sending the turn back
+        blocks = [_block_dict(b) for b in resp.content]
+        blocks = [b for b in blocks if not (b["type"] == "text" and not b["text"].strip())]
+        messages.append({"role": "assistant", "content": blocks})
         results = []
         for tu in tool_uses:
             out = ctx.run(tu.name, tu.input)
