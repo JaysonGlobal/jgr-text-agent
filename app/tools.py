@@ -260,7 +260,7 @@ class ToolContext:
             log.exception("calendar booking failed")
             alert_staff(self.services, self.conv, f"[CHECK] Calendar booking FAILED for {name}",
                         [f"Wanted: {label} with {est['name']}", f"Error: {e}", "Please book by hand."], urgent=True)
-            self.conv.status = "staff"
+            self._mark_handed_off()
             return {"booked": False, "error": "Calendar problem. Tell the customer the office will confirm "
                                               "their time shortly. The office has been alerted."}
 
@@ -285,13 +285,17 @@ class ToolContext:
                         "(the estimator may need attic access to check ventilation, and will walk them through "
                         "options). Mention reminder texts."}
 
+    def _mark_handed_off(self) -> None:
+        self.conv.status = "handed_off"
+        self._set_state(handed_off_at=self.now.isoformat())
+
     def tool_create_lead_for_office(self, reason: str, urgent: bool = False) -> dict:
         lead = self._lead()
         if not (lead.get("first_name") or lead.get("last_name")) or not lead.get("street"):
             return {"created": False, "error": "Need at least a name and street address first."}
         a = self._assignment()
         job = self._create_jobtread_lead(None)
-        self.conv.status = "staff"
+        self._mark_handed_off()
         self.conv.handoff_reason = reason
         self.conv.urgent = bool(urgent or lead.get("active_leak"))
         who = a.estimator["name"] if a.estimator else "Unassigned"
@@ -305,7 +309,7 @@ class ToolContext:
                 "note": "Tell the customer the office will contact them (soon, if urgent). Stop asking questions."}
 
     def tool_hand_off_to_staff(self, reason: str, urgent: bool = False) -> dict:
-        self.conv.status = "staff"
+        self._mark_handed_off()
         self.conv.handoff_reason = reason
         self.conv.urgent = bool(urgent)
         alert_staff(self.services, self.conv, f"Text needs a person: {reason[:80]}", [f"Reason: {reason}"],

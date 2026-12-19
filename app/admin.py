@@ -22,6 +22,7 @@ router = APIRouter(prefix="/admin")
 security = HTTPBasic()
 
 STATUS_LABEL = {"agent": ("AI answering", "#0b7a3e"), "staff": ("Staff", "#b45309"),
+                "handed_off": ("With office (AI answers questions)", "#1d4ed8"),
                 "opted_out": ("Opted out", "#6b7280")}
 
 CSS = """<style>

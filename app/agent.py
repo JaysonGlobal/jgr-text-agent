@@ -39,6 +39,7 @@ ALWAYS HAND OFF (hand_off_to_staff) WHEN
 - You're unsure what to do, or the conversation is going in circles.
 
 COMMON QUESTIONS
+- "When will someone contact me?" (after passing a lead to the office) """ + SETTINGS["texting"].get("officeFollowUp", "") + """
 - "Do I need to be home?" Yes, please. The estimator may need access to the attic to confirm the ventilation, and will go over the options and the price with you.
 
 NEVER
@@ -48,7 +49,14 @@ NEVER
 - Never ask for payment, card or banking details.
 - Don't make up facts about JGR. If you don't know, say the office can answer and offer to pass it along.
 
-After create_lead_for_office or hand_off_to_staff, a person takes over: send one short closing reply and stop asking questions."""
+After create_lead_for_office or hand_off_to_staff, the office owns the lead: send one short closing reply and stop asking booking questions."""
+
+HANDED_OFF_NOTE = """THIS LEAD HAS BEEN PASSED TO THE OFFICE (reason: {reason}). No staff member has replied yet.
+- Keep helping with simple questions: what happens next, when they'll hear from us, whether to be home, what we do. When will the office be in touch: {follow_up}
+- If they send photos or more details, thank them and say you've added it to their file for the office (save details with save_lead_details).
+- Don't book or offer times, don't restart the intake questions, and don't promise a specific call time beyond the line above.
+- Anything only a person can answer (prices, their schedule, insurance, changes to a booking): say the office will cover it when they reach out.
+- Keep it to one or two short sentences."""
 
 
 def _history_for_claude(conv, limit: int = 40) -> list[dict]:
@@ -101,10 +109,16 @@ def run_agent_turn(session, conv, services, extra_instruction: str | None = None
             messages.append({"role": "user", "content": f"[system note] {extra_instruction}"})
     system = [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}},
               {"type": "text", "text": _context_block(conv, now)}]
+    tools = TOOL_DEFS
+    if conv.status == "handed_off":
+        system.append({"type": "text", "text": HANDED_OFF_NOTE.format(
+            reason=conv.handoff_reason or "passed to the office",
+            follow_up=SETTINGS["texting"].get("officeFollowUp", "A team member will reach out as soon as they can."))})
+        tools = [t for t in TOOL_DEFS if t["name"] == "save_lead_details"]
 
     for _ in range(max_steps):
         resp = services.llm.messages.create(model=services.cfg.claude_model, max_tokens=800, system=system,
-                                            tools=TOOL_DEFS, messages=messages)
+                                            tools=tools, messages=messages)
         tool_uses = [b for b in resp.content if getattr(b, "type", None) == "tool_use"]
         text = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", None) == "text").strip()
         if not tool_uses:

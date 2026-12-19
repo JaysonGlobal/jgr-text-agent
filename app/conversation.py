@@ -138,7 +138,7 @@ def process_conversation(conv_id: int, services, debounce: float | None = None) 
                 for m in conv.messages:
                     if m.direction == "in":
                         m.handled = True
-                if conv.status == "agent":
+                if conv.status in ("agent", "handed_off"):
                     conv.status = "staff"
                     conv.handoff_reason = f"Agent error: {e}"
                     send_text(session, services, conv, FALLBACK_REPLY)
@@ -151,6 +151,23 @@ def _answer(session, conv: Conversation, pending: list[Message], services) -> No
     now = datetime.now(timezone.utc)
     for m in pending:
         m.handled = True
+
+    if conv.status == "handed_off":
+        # The office has the lead but nobody has replied yet: the AI still answers simple questions.
+        alert_staff(services, conv, "Customer texted again (lead with the office)", [m.body for m in pending],
+                    urgent=conv.urgent)
+        try:
+            since = datetime.fromisoformat((conv.state or {}).get("handed_off_at"))
+        except (TypeError, ValueError):
+            since = now
+        def _utc(dt):
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        after = sum(1 for m in conv.messages if m.author == "agent" and m.created_at and _utc(m.created_at) >= since)
+        if after <= SETTINGS["texting"].get("maxRepliesAfterHandoff", 6):
+            reply, media = run_agent_turn(session, conv, services, now=now)
+            send_text(session, services, conv, reply or "Thanks! I've passed that on to our team.", media_url=media)
+            return
+        conv.status = "staff"          # enough back-and-forth: leave it to a person
 
     if conv.status == "staff":
         # A person owns this thread. Let the office know; acknowledge at most every N hours.
