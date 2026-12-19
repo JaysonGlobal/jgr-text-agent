@@ -1,0 +1,68 @@
+# Render Blueprint: creates the web service and the database together.
+# In Render: New -> Blueprint -> pick this repository.
+services:
+  - type: web
+    name: jgr-text-agent
+    runtime: python
+    plan: starter            # always on (the Free plan sleeps and would delay replies by ~1 minute)
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DATABASE_URL
+        fromDatabase:
+          name: jgr-text-agent-db
+          property: connectionString
+      - key: PUBLIC_BASE_URL
+        sync: false          # e.g. https://jgr-text-agent.onrender.com
+      - key: TEST_MODE
+        value: "true"
+      - key: TEST_PHONES
+        sync: false          # comma-separated, e.g. +17805551234,+17805559876
+      - key: TEST_CALENDAR_EMAIL
+        value: jonathan@jaysonglobal.com
+      - key: JOBTREAD_WRITES
+        value: "false"
+      - key: CLAUDE_MODEL
+        value: claude-sonnet-5-5
+      - key: JOBTREAD_ORG_ID
+        value: 22P3rsmawtV2
+      - key: STAFF_ALERT_EMAILS
+        value: estimates@jaysonglobal.com
+      - key: ALERT_FROM_MAILBOX
+        value: estimates@jaysonglobal.com
+      - key: ADMIN_USERNAME
+        value: jgr
+      - key: ADMIN_PASSWORD
+        generateValue: true  # Render makes a random password; see it under Environment
+      - key: WEBFORM_SECRET
+        generateValue: true
+      # Secrets: paste these in Render > Environment yourself
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM_NUMBER
+        sync: false
+      - key: TWILIO_MESSAGING_SERVICE_SID
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: JOBTREAD_GRANT_KEY
+        sync: false
+      - key: MS_TENANT_ID
+        sync: false
+      - key: MS_CLIENT_ID
+        sync: false
+      - key: MS_CLIENT_SECRET
+        sync: false
+
+databases:
+  - name: jgr-text-agent-db
+    plan: basic-256mb
+    region: oregon
+    databaseName: jgr_text_agent
