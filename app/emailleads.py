@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 WATERMARK_KEY = "lead_inbox_watermark"
 CAT_TEXTED = "Claude Completed"
-CAT_NOT_TEXTED = "Text Agent - Not Texted"
+CAT_NOT_TEXTED = None   # left untagged on purpose so the office sees it still needs handling
 STARTED_KEY = "lead_inbox_started"
 LABELS = {
     "full name": "name", "name": "name", "email": "email", "phone": "phone",
@@ -81,8 +81,8 @@ def consent_given(fields: dict) -> bool:
     return any(w in c for w in ("accept", "yes", "agree", "true"))
 
 
-def _tag(services, mailbox: str, msg: dict, category: str) -> None:
-    if not msg.get("graph_id"):
+def _tag(services, mailbox: str, msg: dict, category: str | None) -> None:
+    if not category or not msg.get("graph_id"):
         return
     try:
         services.graph.add_category(mailbox, msg["graph_id"], category, msg.get("categories"))
