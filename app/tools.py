@@ -128,14 +128,14 @@ class ToolContext:
             return matches[0].get("accountId")
         return None
 
-    def _create_jobtread_lead(self, booked_label: str | None) -> dict:
+    def _create_jobtread_lead(self, booked_label: str | None, visit=None) -> dict:
         if self.conv.jobtread_job_id:
             return {"jobId": self.conv.jobtread_job_id, "already": True}
         lead = self._lead()
         lead["phone"] = self.conv.phone
         try:
             res = self.services.jobtread.create_lead(lead, self._assignment(), booked_label, self.transcript(),
-                                                     existing_account_id=self._existing_account_id())
+                                                     existing_account_id=self._existing_account_id(), visit=visit)
         except Exception as e:
             log.exception("JobTread create failed")
             alert_staff(self.services, self.conv, "[CHECK] JobTread job NOT created for a text lead",
@@ -247,7 +247,7 @@ class ToolContext:
         name = f"{lead['first_name']} {lead['last_name']}"
         address = f"{lead['street']}, {lead['city']}, AB {lead['postal_code']}"
         label = Slot(start, end).label()
-        job = self._create_jobtread_lead(label)
+        job = self._create_jobtread_lead(label, visit=(start, end))
         job_line = f'<p>JobTread: <a href="{job["url"]}">job {job.get("number")}</a></p>' if job.get("url") else ""
         body = (f"<p>Site visit for <b>{name}</b> — {lead.get('summary') or SETTINGS['workTypes'][lead['work_type']]['label']}</p>"
                 f"<p>Phone: {pretty_phone(self.conv.phone)}<br>Address: {address}</p>{job_line}"

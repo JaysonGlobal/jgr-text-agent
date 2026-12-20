@@ -13,6 +13,7 @@ from .config import config
 from .rules import (TZ, Assignment, digits, pretty_phone, valid_customer_lead_source,
                     valid_job_lead_source)
 
+SALES_TASK_TYPE_ID = "22PRWLXx7Ga8"   # JobTread task type "Sales" (same as the Lead Intake page)
 log = logging.getLogger(__name__)
 PAVE = "https://api.jobtread.com/pave"
 
@@ -66,7 +67,7 @@ class JobTread:
 
     # ---------- create ----------
     def create_lead(self, lead: dict, a: Assignment, booked_label: str | None, transcript: str,
-                    existing_account_id: str | None = None) -> dict:
+                    existing_account_id: str | None = None, visit=None) -> dict:
         """Create account/contact/location/job (+ access + daily log). Returns {jobId, number, url}."""
         name = f"{lead.get('first_name', '').strip()} {lead.get('last_name', '').strip()}".strip() or "Text Lead"
         street, city = (lead.get("street") or "").strip(), (lead.get("city") or "").strip()
@@ -110,6 +111,8 @@ class JobTread:
                       "Estimate Status": "Site Visit Scheduled" if booked_label else "New"}
         if a.scope:
             job_fields["Scope of Project"] = a.scope
+        if visit:   # (start, end) of the booked site visit: the estimate is due that day, as in Lead Intake
+            job_fields["Estimate Due Date"] = visit[0].astimezone(TZ).date().isoformat()
         jls = valid_job_lead_source(lead.get("lead_source"))
         if jls:
             job_fields["Lead Source"] = jls
@@ -127,6 +130,11 @@ class JobTread:
                                             "assignee": {"membershipId": a.estimator["jtMembershipId"]}}}})
             except JobTreadError as e:   # never lose the lead over Job Access
                 log.error("Job Access failed for job %s: %s", job["id"], e)
+        if a.estimator and visit:
+            try:
+                self.add_schedule(job["id"], a.estimator, visit[0], visit[1])
+            except JobTreadError as e:
+                log.error("JobTread schedule item failed for job %s: %s", job["id"], e)
 
         notes = self.lead_notes(lead, a, booked_label) + "\n\n--- Text conversation ---\n" + transcript
         try:
@@ -134,6 +142,20 @@ class JobTread:
         except JobTreadError as e:
             log.error("Daily log failed for job %s: %s", job["id"], e)
         return {"jobId": job["id"], "number": job.get("number"), "url": f"https://app.jobtread.com/jobs/{job['id']}"}
+
+    def add_schedule(self, job_id: str, est: dict, start, end) -> None:
+        """Put the site visit on the job's JobTread schedule, assigned to the estimator, without notifying
+        them (they rely on the Outlook invite). Same as the Lead Intake page."""
+        s, e = start.astimezone(TZ), end.astimezone(TZ)
+        if e.date() != s.date():
+            e = s.replace(hour=23, minute=59)
+        mid = est.get("jtMembershipId")
+        self.q({"createTask": {"$": {"targetType": "job", "targetId": job_id, "name": f"Site Visit – {est['name']}",
+                                     "isToDo": False, "taskTypeId": SALES_TASK_TYPE_ID,
+                                     "startDate": s.date().isoformat(), "endDate": s.date().isoformat(),
+                                     "startTime": s.strftime("%H:%M"), "endTime": e.strftime("%H:%M"),
+                                     "assignedMembershipIds": [mid] if mid else [], "notify": False},
+                               "createdTask": {"id": {}}}})
 
     def add_daily_log(self, job_id: str, notes: str) -> None:
         if not self.cfg.jobtread_writes:
